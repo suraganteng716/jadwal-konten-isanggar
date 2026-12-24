@@ -1,1 +1,31 @@
+name: Pengingat Upload Harian (19:00 WIB)
 
+on:
+  schedule:
+    # 12:00 UTC = 19:00 WIB (UTC+7)
+    # Untuk WITA (UTC+8): ganti jadi "0 11 * * *"
+    # Untuk WIT  (UTC+9): ganti jadi "0 10 * * *"
+    - cron: "0 12 * * *"
+  workflow_dispatch: {} # Bisa dites manual kapan saja lewat tombol "Run workflow"
+
+jobs:
+  send-reminder:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Kirim Notifikasi ke Android
+        env:
+          # Simpan di GitHub repo -> Settings -> Secrets and variables -> Actions
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          START_DATE: "2026-12-24"
+          # Opsional (untuk repo publik): tampilkan pratinjau foto langsung di notifikasi ntfy Android
+          # IMAGE_BASE_URL: "https://raw.githubusercontent.com/USERNAME/REPO/main/gambar"
+          # Opsional jika memakai Telegram Bot:
+          # TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          # TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 upload_reminder/notify.py
