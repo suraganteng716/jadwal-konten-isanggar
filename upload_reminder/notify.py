@@ -1,15 +1,9 @@
 #!/usr/bin/env python3
 """
-Pengingat otomatis harian upload video/gambar (19:00 WIB) ke HP Android.
-Mendukung:
-  1. ntfy.sh  (paling praktis untuk Android - tinggal install app ntfy)
-  2. Telegram Bot (opsional)
-
-Contoh jalan tes di sini tanpa kirim notifikasi sungguhan:
-  python3 notify.py --dry-run
-
-Contoh kirim sungguhan via ntfy:
-  NTFY_TOPIC="topik-rahasia-kamu" python3 notify.py
+Pengingat otomatis harian upload gambar/video (19:00 WIB) ke HP Android.
+- Jika gambar/harian/daily_meta.json tersedia (hasil Paper.js + Groq/Gemini),
+  notifikasi otomatis memakai kutipan & caption terbaru hari ini.
+- Mendukung ntfy.sh (Android) dan Telegram Bot (opsional).
 """
 
 import argparse
@@ -21,20 +15,40 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-TZ = ZoneInfo("Asia/Jakarta")  # Ubah ke Asia/Makassar (WITA) atau Asia/Jayapura (WIT) bila perlu
+TZ = ZoneInfo("Asia/Jakarta")
+ROOT = Path(__file__).resolve().parent.parent
 SCHEDULE_FILE = Path(__file__).with_name("content_schedule.json")
-START_DATE_STR = os.environ.get("START_DATE", "2026-12-25")  # Tanggal Hari ke-1 (YYYY-MM-DD)
+DAILY_META_FILE = ROOT / "gambar" / "harian" / "daily_meta.json"
+START_DATE_STR = os.environ.get("START_DATE", "2026-12-25")
+REPO_VIEW_URL = os.environ.get(
+    "REPO_VIEW_URL",
+    "https://github.com/suraganteng716/jadwal-konten-isanggar/blob/main/gambar/harian/daily_post.jpg",
+)
 
 
 def load_today_item(now: datetime) -> tuple[dict, int]:
     items = json.loads(SCHEDULE_FILE.read_text(encoding="utf-8"))
     start_date = datetime.strptime(START_DATE_STR, "%Y-%m-%d").date()
     delta_days = (now.date() - start_date).days
-    index = delta_days % len(items)  # Berputar otomatis setelah hari terakhir
+    index = delta_days % len(items)
     return items[index], delta_days + 1
 
 
-def build_message(item: dict, day_number: int, now: datetime) -> tuple[str, str]:
+def build_message(now: datetime) -> tuple[str, str, str]:
+    if DAILY_META_FILE.exists():
+        meta = json.loads(DAILY_META_FILE.read_text(encoding="utf-8"))
+        title = f"Gambar Harian Siap Upload! ({meta.get('date', now.strftime('%Y-%m-%d'))})"
+        body = (
+            f"Jadwal: {now.strftime('%d/%m/%Y')} - 19:00 WIB\n"
+            f"Tema: {meta.get('tag', 'INSPIRASI')} ({meta.get('palette', '-')})\n"
+            f"Sumber teks: {meta.get('source', '-')}\n\n"
+            f"Kutipan:\n\"{meta.get('quote', '')}\"\n\n"
+            f"Caption siap copy:\n{meta.get('caption', '')}\n\n"
+            f"Lihat/download gambar:\n{REPO_VIEW_URL}"
+        )
+        return title, body, "harian/daily_post.jpg"
+
+    item, day_number = load_today_item(now)
     title = f"Waktunya Upload Konten! (Hari #{day_number})"
     body = (
         f"Jadwal: {now.strftime('%d/%m/%Y')} - 19:00 WIB\n"
@@ -44,7 +58,7 @@ def build_message(item: dict, day_number: int, now: datetime) -> tuple[str, str]
         f"Ide caption: {item['caption_hint']}\n"
         f"Link promo (taruh di komentar): https://vector.isanggar.com"
     )
-    return title, body
+    return title, body, item["file"]
 
 
 def send_ntfy(
@@ -52,14 +66,15 @@ def send_ntfy(
     title: str,
     body: str,
     server: str = "https://ntfy.sh",
+    click_url: str = "",
     attach_url: str = "",
 ) -> None:
     url = f"{server.rstrip('/')}/{topic}"
     headers = {
         "Title": title,
         "Priority": "high",
-        "Tags": "clapper,rocket",
-        "Click": attach_url or "https://vector.isanggar.com",
+        "Tags": "art,rocket",
+        "Click": click_url or REPO_VIEW_URL,
     }
     if attach_url:
         headers["Attach"] = attach_url
@@ -97,10 +112,9 @@ def main() -> int:
     else:
         now = datetime.now(TZ)
 
-    item, day_number = load_today_item(now)
-    title, body = build_message(item, day_number, now)
+    title, body, file_rel = build_message(now)
     image_base_url = os.environ.get("IMAGE_BASE_URL", "").strip()
-    attach_url = f"{image_base_url.rstrip('/')}/{item['file']}" if image_base_url else ""
+    attach_url = f"{image_base_url.rstrip('/')}/{file_rel}" if image_base_url else ""
 
     if args.dry_run:
         print("=== PREVIEW NOTIFIKASI (DRY RUN) ===")
@@ -117,7 +131,14 @@ def main() -> int:
     sent = False
     if ntfy_topic:
         ntfy_server = os.environ.get("NTFY_SERVER", "https://ntfy.sh")
-        send_ntfy(ntfy_topic, title, body, ntfy_server, attach_url=attach_url)
+        send_ntfy(
+            ntfy_topic,
+            title,
+            body,
+            ntfy_server,
+            click_url=REPO_VIEW_URL,
+            attach_url=attach_url,
+        )
         sent = True
 
     if tg_token and tg_chat:
@@ -126,9 +147,7 @@ def main() -> int:
 
     if not sent:
         print(
-            "Belum ada kanal notifikasi yang diisi.\n"
-            "Isi NTFY_TOPIC (untuk app ntfy Android) atau TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID.\n"
-            "Gunakan --dry-run untuk melihat pratinjau pesan.",
+            "Belum ada kanal notifikasi yang diisi. Gunakan --dry-run untuk pratinjau.",
             file=sys.stderr,
         )
         return 1

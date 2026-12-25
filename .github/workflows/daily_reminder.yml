@@ -2,30 +2,64 @@ name: Pengingat Upload Harian (19:00 WIB)
 
 on:
   schedule:
-    # 12:00 UTC = 19:00 WIB (UTC+7)
-    # Untuk WITA (UTC+8): ganti jadi "0 11 * * *"
-    # Untuk WIT  (UTC+9): ganti jadi "0 10 * * *"
-    - cron: "0 12 * * *"
+    # 11:47 UTC = 18:47 WIB (UTC+7), sedikit lebih awal agar terhindar dari antrean jam bulat
+    # Untuk WITA (UTC+8): ganti jadi "47 10 * * *"
+    # Untuk WIT  (UTC+9): ganti jadi "47 9 * * *"
+    - cron: "47 11 * * *"
   workflow_dispatch: {} # Bisa dites manual kapan saja lewat tombol "Run workflow"
 
+permissions:
+  contents: write
+
 jobs:
-  send-reminder:
+  generate-and-remind:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
+      - name: Install Paper.js, Sharp & JSDOM
+        run: npm --prefix paper_generator ci --no-audit --no-fund
+
+      - name: Buat Gambar Harian (Paper.js + Groq/Gemini)
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node paper_generator/generate.js
+
+      - name: Upload Artifact Gambar Harian
+        uses: actions/upload-artifact@v4
+        with:
+          name: gambar-harian-isanggar
+          path: |
+            gambar/harian/daily_post.jpg
+            gambar/harian/daily_caption.txt
+          retention-days: 14
+
+      - name: Simpan Gambar Terbaru ke Repo GitHub
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add gambar/harian/
+          if ! git diff --cached --quiet; then
+            git commit -m "Auto: gambar harian $(date -u +%Y-%m-%d)"
+            git push origin main
+          else
+            echo "Tidak ada perubahan gambar baru."
+          fi
+
       - name: Kirim Notifikasi ke Android
         env:
-          # Simpan di GitHub repo -> Settings -> Secrets and variables -> Actions
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           START_DATE: "2026-12-25"
-          # Opsional (untuk repo publik): tampilkan pratinjau foto langsung di notifikasi ntfy Android
-          # IMAGE_BASE_URL: "https://raw.githubusercontent.com/USERNAME/REPO/main/gambar"
-          # Opsional jika memakai Telegram Bot:
-          # TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          # TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REPO_VIEW_URL: "https://github.com/suraganteng716/jadwal-konten-isanggar/blob/main/gambar/harian/daily_post.jpg"
+          # Opsional (khusus repo Public): tampilkan pratinjau foto langsung di notifikasi ntfy Android
+          # IMAGE_BASE_URL: "https://raw.githubusercontent.com/suraganteng716/jadwal-konten-isanggar/main/gambar"
         run: python3 upload_reminder/notify.py
