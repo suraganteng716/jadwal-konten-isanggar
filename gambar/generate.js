@@ -127,6 +127,55 @@ function escapeXml(str) {
     .replace(/"/g, "&quot;");
 }
 
+async function fetchQuoteFromGroq(apiKey) {
+  const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+  const url = "https://api.groq.com/openai/v1/chat/completions";
+  const prompt = [
+    "Buat 1 kutipan inspirasi pendek berbahasa Indonesia untuk desainer grafis atau pemula yang sedang membangun usaha sampingan microstock.",
+    "Aturan:",
+    "- Balas HANYA dalam format JSON valid tanpa markdown.",
+    '- Kunci JSON: {"tag":"...", "quote":"...", "sub":"...", "caption":"..."}',
+    "- tag: 2 kata huruf kapital (contoh: REFLEKSI KREATIF)",
+    "- quote: maksimal 11 kata, hangat, realistis, mudah dibaca",
+    "- sub: maksimal 8 kata sebagai penguat singkat",
+    "- caption: 2 kalimat santai untuk Facebook",
+  ].join("\n");
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        {
+          role: "system",
+          content: "Kamu adalah penulis konten kreatif berbahasa Indonesia. Selalu balas hanya JSON valid.",
+        },
+        { role: "user", content: prompt },
+      ],
+      temperature: 0.9,
+      response_format: { type: "json_object" },
+    }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Groq API HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  const raw = data?.choices?.[0]?.message?.content || "";
+  const parsed = JSON.parse(raw);
+  if (!parsed.quote) throw new Error("Format JSON kutipan Groq tidak valid");
+  return {
+    tag: String(parsed.tag || "REFLEKSI MALAM").toUpperCase(),
+    quote: String(parsed.quote).trim(),
+    sub: String(parsed.sub || "Tetap semangat berkarya").trim(),
+    caption: String(parsed.caption || parsed.quote).trim(),
+  };
+}
+
 async function fetchQuoteFromGemini(apiKey) {
   const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
@@ -357,16 +406,26 @@ async function main() {
 
   let content;
   let source = "fallback";
-  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
-  if (apiKey) {
+  const groqKey = (process.env.GROQ_API_KEY || "").trim();
+  const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
+
+  if (groqKey) {
     try {
-      content = await fetchQuoteFromGemini(apiKey);
+      content = await fetchQuoteFromGroq(groqKey);
+      source = "groq-api";
+    } catch (err) {
+      console.warn(`[warn] Gagal ambil dari Groq API (${err.message}).`);
+    }
+  }
+  if (!content && geminiKey) {
+    try {
+      content = await fetchQuoteFromGemini(geminiKey);
       source = "gemini-api";
     } catch (err) {
-      console.warn(`[warn] Gagal ambil dari Gemini API (${err.message}), pakai cadangan.`);
-      content = FALLBACK_QUOTES[seed % FALLBACK_QUOTES.length];
+      console.warn(`[warn] Gagal ambil dari Gemini API (${err.message}).`);
     }
-  } else {
+  }
+  if (!content) {
     content = FALLBACK_QUOTES[seed % FALLBACK_QUOTES.length];
   }
 
