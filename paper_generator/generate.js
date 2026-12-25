@@ -128,7 +128,9 @@ function escapeXml(str) {
 }
 
 async function fetchQuoteFromGroq(apiKey) {
-  const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+  const candidates = process.env.GROQ_MODEL
+    ? [process.env.GROQ_MODEL]
+    : ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
   const url = "https://api.groq.com/openai/v1/chat/completions";
   const prompt = [
     "Buat 1 kutipan inspirasi pendek berbahasa Indonesia untuk desainer grafis atau pemula yang sedang membangun usaha sampingan microstock.",
@@ -141,39 +143,48 @@ async function fetchQuoteFromGroq(apiKey) {
     "- caption: 2 kalimat santai untuk Facebook",
   ].join("\n");
 
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model,
-      messages: [
-        {
-          role: "system",
-          content: "Kamu adalah penulis konten kreatif berbahasa Indonesia. Selalu balas hanya JSON valid.",
-        },
-        { role: "user", content: prompt },
-      ],
-      temperature: 0.9,
-      response_format: { type: "json_object" },
-    }),
-  });
+  let lastErr;
+  for (const model of candidates) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          {
+            role: "system",
+            content: "Kamu adalah penulis konten kreatif berbahasa Indonesia. Selalu balas hanya JSON valid.",
+          },
+          { role: "user", content: prompt },
+        ],
+        temperature: 0.9,
+        response_format: { type: "json_object" },
+      }),
+    });
 
-  if (!res.ok) {
-    throw new Error(`Groq API HTTP ${res.status}`);
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      lastErr = new Error(`Groq (${model}) HTTP ${res.status}: ${detail.slice(0, 140)}`);
+      continue;
+    }
+    const data = await res.json();
+    const raw = data?.choices?.[0]?.message?.content || "";
+    const parsed = JSON.parse(raw);
+    if (!parsed.quote) {
+      lastErr = new Error(`Format JSON kutipan Groq (${model}) tidak valid`);
+      continue;
+    }
+    return {
+      tag: String(parsed.tag || "REFLEKSI MALAM").toUpperCase(),
+      quote: String(parsed.quote).trim(),
+      sub: String(parsed.sub || "Tetap semangat berkarya").trim(),
+      caption: String(parsed.caption || parsed.quote).trim(),
+    };
   }
-  const data = await res.json();
-  const raw = data?.choices?.[0]?.message?.content || "";
-  const parsed = JSON.parse(raw);
-  if (!parsed.quote) throw new Error("Format JSON kutipan Groq tidak valid");
-  return {
-    tag: String(parsed.tag || "REFLEKSI MALAM").toUpperCase(),
-    quote: String(parsed.quote).trim(),
-    sub: String(parsed.sub || "Tetap semangat berkarya").trim(),
-    caption: String(parsed.caption || parsed.quote).trim(),
-  };
+  throw lastErr || new Error("Groq API gagal");
 }
 
 async function fetchQuoteFromGemini(apiKey) {
