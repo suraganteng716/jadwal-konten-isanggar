@@ -22,7 +22,7 @@ jobs:
         env:
           # Simpan di GitHub repo -> Settings -> Secrets and variables -> Actions
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          START_DATE: "2026-12-24"
+          START_DATE: "2026-12-25"
           # Opsional (untuk repo publik): tampilkan pratinjau foto langsung di notifikasi ntfy Android
           # IMAGE_BASE_URL: "https://raw.githubusercontent.com/USERNAME/REPO/main/gambar"
           # Opsional jika memakai Telegram Bot:

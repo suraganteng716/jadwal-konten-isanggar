@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Asia/Jakarta")  # Ubah ke Asia/Makassar (WITA) atau Asia/Jayapura (WIT) bila perlu
 SCHEDULE_FILE = Path(__file__).with_name("content_schedule.json")
-START_DATE_STR = os.environ.get("START_DATE", "2026-12-24")  # Tanggal Hari ke-1 (YYYY-MM-DD)
+START_DATE_STR = os.environ.get("START_DATE", "2026-12-25")  # Tanggal Hari ke-1 (YYYY-MM-DD)
 
 
 def load_today_item(now: datetime) -> tuple[dict, int]:
