@@ -2,12 +2,15 @@ name: Pengingat Upload Harian (19:00 WIB)
 
 on:
   schedule:
-    # 11:47 UTC = 18:47 WIB (UTC+7), sedikit lebih awal agar terhindar dari antrean jam bulat
-    # Untuk WITA (UTC+8): ganti jadi "47 10 * * *"
-    # Untuk WIT  (UTC+9): ganti jadi "47 9 * * *"
-    - cron: "47 11 * * *"
-  workflow_dispatch: {} # Bisa dites manual kapan saja lewat tombol "Run workflow"
-
+    # Waktu WIB (UTC+7), 13 menit lebih awal agar terhindar dari antrean jam bulat
+    - cron: "47 21 * * *"   # 04:47 WIB (5 AM)
+    - cron: "47 4 * * *"    # 11:47 WIB (12 PM)
+    - cron: "47 6 * * *"    # 13:47 WIB (2 PM)
+    - cron: "47 8 * * *"    # 15:47 WIB (4 PM)
+    - cron: "47 11 * * *"   # 18:47 WIB (7 PM)
+    - cron: "47 14 * * *"   # 21:47 WIB (10 PM)
+  workflow_dispatch: {}
+  
 permissions:
   contents: write
 
