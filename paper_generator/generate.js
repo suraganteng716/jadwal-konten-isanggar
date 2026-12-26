@@ -9,6 +9,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { randomInt } = require("crypto");
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM("<!DOCTYPE html><html><body></body></html>");
 global.window = dom.window;
@@ -67,6 +68,54 @@ const PALETTES = [
     line: "#818CF8",
     text: "#F8FAFC",
     muted: "#CBD5E1",
+  },
+  {
+    name: "Crimson Night",
+    bgTop: "#22070D",
+    bgMid: "#4A1020",
+    bgBot: "#17050A",
+    glow1: "#FB7185",
+    glow2: "#FBBF24",
+    accent: "#FDA4AF",
+    line: "#FB7185",
+    text: "#FFFBF5",
+    muted: "#FECDD3",
+  },
+  {
+    name: "Royal Violet",
+    bgTop: "#150A2E",
+    bgMid: "#35186B",
+    bgBot: "#0E0720",
+    glow1: "#C084FC",
+    glow2: "#F472B6",
+    accent: "#D8B4FE",
+    line: "#A78BFA",
+    text: "#FFFBF5",
+    muted: "#E9D5FF",
+  },
+  {
+    name: "Forest Moss",
+    bgTop: "#0D1A0B",
+    bgMid: "#23401B",
+    bgBot: "#091207",
+    glow1: "#84CC16",
+    glow2: "#EAB308",
+    accent: "#BEF264",
+    line: "#A3E635",
+    text: "#FFFBF5",
+    muted: "#D9F99D",
+  },
+  {
+    name: "Warm Copper",
+    bgTop: "#1F0F07",
+    bgMid: "#4A2410",
+    bgBot: "#160A04",
+    glow1: "#F97316",
+    glow2: "#FACC15",
+    accent: "#FDBA74",
+    line: "#FB923C",
+    text: "#FFFBF5",
+    muted: "#FED7AA",
   },
 ];
 
@@ -231,7 +280,7 @@ async function fetchQuoteFromGemini(apiKey) {
 function createPaperBackgroundSvg(palette, seed) {
   paper.setup(new paper.Size(W, H));
 
-  // Deterministic pseudo-random helper so each day looks unique yet balanced
+  // Deterministic pseudo-random helper so each run looks unique yet balanced
   let s = seed % 2147483647;
   const rand = () => {
     s = (s * 16807) % 2147483647;
@@ -287,20 +336,55 @@ function createPaperBackgroundSvg(palette, seed) {
   };
   orb2.opacity = 0.2;
 
-  // 3. Delicate flowing Paper.js Bezier curves (subtle nod to vector design)
-  for (let i = 0; i < 6; i++) {
-    const wave = new paper.Path();
-    wave.strokeColor = i % 2 === 0 ? palette.line : palette.accent;
-    wave.strokeWidth = i === 0 ? 2 : 1.2;
-    wave.opacity = 0.08 + i * 0.025;
+  // 3. Motif dekorasi: dipilih acak setiap kali dijalankan
+  const motif = Math.floor(rand() * 4);
+  const style = (path, i) => {
+    path.strokeColor = i % 2 === 0 ? palette.line : palette.accent;
+    path.strokeWidth = 1.4;
+    path.opacity = 0.16;
+  };
 
-    const baseY = 930 + i * 38;
-    const amp = 48 + rand() * 44;
-    wave.add(new paper.Point(-40, baseY + (rand() - 0.5) * amp));
-    wave.add(new paper.Point(W * 0.28, baseY - amp * 0.6));
-    wave.add(new paper.Point(W * 0.65, baseY + amp * 0.55));
-    wave.add(new paper.Point(W + 40, baseY - (rand() - 0.5) * amp));
-    wave.smooth({ type: "continuous" });
+  if (motif === 0) {
+    // Gelombang
+    for (let i = 0; i < 6; i++) {
+      const wave = new paper.Path();
+      wave.strokeColor = i % 2 === 0 ? palette.line : palette.accent;
+      wave.strokeWidth = i === 0 ? 2 : 1.2;
+      wave.opacity = 0.08 + i * 0.025;
+
+      const baseY = 930 + i * 38;
+      const amp = 48 + rand() * 44;
+      wave.add(new paper.Point(-40, baseY + (rand() - 0.5) * amp));
+      wave.add(new paper.Point(W * 0.28, baseY - amp * 0.6));
+      wave.add(new paper.Point(W * 0.65, baseY + amp * 0.55));
+      wave.add(new paper.Point(W + 40, baseY - (rand() - 0.5) * amp));
+      wave.smooth({ type: "continuous" });
+    }
+  } else if (motif === 1) {
+    // Lingkaran konsentris di sudut
+    const center = new paper.Point(rand() < 0.5 ? 0 : W, H * (0.75 + rand() * 0.2));
+    for (let i = 0; i < 9; i++) {
+      style(new paper.Path.Circle(center, 90 + i * 55), i);
+    }
+  } else if (motif === 2) {
+    // Garis diagonal di bagian bawah
+    const slant = (rand() < 0.5 ? -1 : 1) * (160 + rand() * 160);
+    for (let x = -300; x < W + 300; x += 70) {
+      const line = new paper.Path.Line(
+        new paper.Point(x, H),
+        new paper.Point(x + slant, H * 0.72)
+      );
+      style(line, Math.round(x / 70));
+    }
+  } else {
+    // Pola titik
+    for (let y = 920; y <= 1260; y += 48) {
+      for (let x = 90; x <= W - 90; x += 48) {
+        const dot = new paper.Path.Circle(new paper.Point(x, y), 2 + rand() * 4);
+        dot.fillColor = rand() < 0.8 ? palette.line : palette.accent;
+        dot.opacity = 0.12 + rand() * 0.2;
+      }
+    }
   }
 
   // 4. Top elegant minimal curve with 3 tiny vector anchor squares
@@ -408,12 +492,18 @@ async function main() {
   const outDir = path.join(__dirname, "output");
   fs.mkdirSync(outDir, { recursive: true });
 
-  // Day seed based on Jakarta date (WIB)
+  const now = new Date();
   const dateStr = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Jakarta",
-  }).format(new Date()); // YYYY-MM-DD
-  const seed = Number(dateStr.replace(/-/g, ""));
-  const palette = PALETTES[seed % PALETTES.length];
+  }).format(now); // YYYY-MM-DD
+  const timeStr = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Jakarta",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(now).replace(":", ""); // HHmm
+  // Seed acak: setiap run menghasilkan tampilan berbeda
+  const seed = randomInt(1, 2147483646);
+  const palette = PALETTES[randomInt(PALETTES.length)];
 
   let content;
   let source = "fallback";
@@ -471,7 +561,7 @@ async function main() {
   const harianDir = path.resolve(__dirname, "..", "gambar", "harian");
   fs.mkdirSync(harianDir, { recursive: true });
   fs.copyFileSync(jpgPath, path.join(harianDir, "daily_post.jpg"));
-  fs.copyFileSync(jpgPath, path.join(harianDir, `${dateStr}.jpg`));
+  fs.copyFileSync(jpgPath, path.join(harianDir, `${dateStr}_${timeStr}.jpg`));
   fs.copyFileSync(capPath, path.join(harianDir, "daily_caption.txt"));
   fs.copyFileSync(metaPath, path.join(harianDir, "daily_meta.json"));
 
