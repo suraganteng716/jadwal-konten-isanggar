@@ -39,11 +39,10 @@ def build_message(now: datetime) -> tuple[str, str, str]:
         meta = json.loads(DAILY_META_FILE.read_text(encoding="utf-8"))
         title = f"Gambar Harian Siap Upload! ({meta.get('date', now.strftime('%Y-%m-%d'))})"
         body = (
-            f"Jadwal: {now.strftime('%d/%m/%Y')} - 19:00 WIB\n"
+            f"Jadwal: {now.strftime('%d/%m/%Y %H:%M')} WIB\n"
             f"Tema: {meta.get('tag', 'INSPIRASI')} ({meta.get('palette', '-')})\n"
             f"Sumber teks: {meta.get('source', '-')}\n\n"
             f"Kutipan:\n\"{meta.get('quote', '')}\"\n\n"
-            f"Caption siap copy:\n{meta.get('caption', '')}\n\n"
             f"Lihat/download gambar:\n{REPO_VIEW_URL}"
         )
         return title, body, "harian/daily_post.jpg"
@@ -51,7 +50,7 @@ def build_message(now: datetime) -> tuple[str, str, str]:
     item, day_number = load_today_item(now)
     title = f"Waktunya Upload Konten! (Hari #{day_number})"
     body = (
-        f"Jadwal: {now.strftime('%d/%m/%Y')} - 19:00 WIB\n"
+        f"Jadwal: {now.strftime('%d/%m/%Y %H:%M')} WIB\n"
         f"Konten: {item['title']}\n"
         f"Format: {item['type']}\n"
         f"File: {item['file']}\n\n"
