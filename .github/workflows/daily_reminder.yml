@@ -1,16 +1,16 @@
-name: Pengingat Upload Harian (19:00 WIB)
+name: Kartu Motivasi Harian (6x Sehari)
 
 on:
   schedule:
     # Waktu WIB (UTC+7), 13 menit lebih awal agar terhindar dari antrean jam bulat
-    - cron: "47 21 * * *"   # 04:47 WIB (5 AM)
-    - cron: "47 4 * * *"    # 11:47 WIB (12 PM)
-    - cron: "47 6 * * *"    # 13:47 WIB (2 PM)
-    - cron: "47 8 * * *"    # 15:47 WIB (4 PM)
-    - cron: "47 11 * * *"   # 18:47 WIB (7 PM)
-    - cron: "47 14 * * *"   # 21:47 WIB (10 PM)
+    - cron: "47 21 * * *"   # 04:47 WIB
+    - cron: "47 4 * * *"    # 11:47 WIB
+    - cron: "47 6 * * *"    # 13:47 WIB
+    - cron: "47 8 * * *"    # 15:47 WIB
+    - cron: "47 11 * * *"   # 18:47 WIB
+    - cron: "47 14 * * *"   # 21:47 WIB
   workflow_dispatch: {}
-  
+
 permissions:
   contents: write
 
@@ -43,7 +43,6 @@ jobs:
           name: gambar-harian-isanggar
           path: |
             gambar/harian/daily_post.jpg
-            gambar/harian/daily_caption.txt
           retention-days: 14
 
       - name: Simpan Gambar Terbaru ke Repo GitHub
@@ -63,6 +62,6 @@ jobs:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           START_DATE: "2026-12-25"
           REPO_VIEW_URL: "https://github.com/suraganteng716/jadwal-konten-isanggar/blob/main/gambar/harian/daily_post.jpg"
-          # Opsional (khusus repo Public): tampilkan pratinjau foto langsung di notifikasi ntfy Android
+          # Opsional (khusus repo Public): pratinjau foto di notifikasi ntfy
           # IMAGE_BASE_URL: "https://raw.githubusercontent.com/suraganteng716/jadwal-konten-isanggar/main/gambar"
         run: python3 upload_reminder/notify.py
