@@ -1,10 +1,7 @@
 #!/usr/bin/env node
 /**
- * Generator gambar kutipan harian otomatis memakai Paper.js + Sharp.
- * - Background vektor elegan (bezier waves, orb glow, aksen node halus) dibuat oleh Paper.js
- * - Kata-kata inspirasi diambil otomatis dari Gemini API (env GEMINI_API_KEY)
- *   dengan daftar cadangan bawaan jika API key belum diisi / gagal.
- * - Hasil akhir: output/daily_post.jpg (1080x1350) & output/daily_caption.txt
+ * Kartu motivasi otomatis ukuran reel (1080x1920), tanpa caption.
+ * Kalimat dari Groq/Gemini, dicek terhadap gambar/harian/riwayat.json agar tidak berulang.
  */
 
 const fs = require("fs");
@@ -18,7 +15,7 @@ const paper = require("paper");
 const sharp = require("sharp");
 
 const W = 1080;
-const H = 1350;
+const H = 1920;
 
 const PALETTES = [
   {
@@ -119,36 +116,58 @@ const PALETTES = [
   },
 ];
 
-const FALLBACK_QUOTES = [
-  {
-    tag: "REFLEKSI KREATIF",
-    quote: "Langkah kecil hari ini adalah awal dari perubahan besar.",
-    sub: "Konsisten berkarya lebih kuat daripada menunggu sempurna.",
-    caption:
-      "Tidak semua karya besar lahir dalam semalam. Sering kali, semuanya dimulai dari satu langkah kecil hari ini — tetap konsisten, rapikan prosesnya, dan terus bergerak.",
-  },
-  {
-    tag: "MOTIVASI DESAINER",
-    quote: "Ide bagus butuh waktu, eksekusi rapi butuh alat yang tepat.",
-    sub: "Hemat waktu teknis agar fokus ke kreativitas.",
-    caption:
-      "Sebagai kreator & desainer, energi terbaikmu ada pada ide. Biarkan proses teknis yang berulang jadi lebih cepat supaya kamu bisa menghasilkan lebih banyak karya.",
-  },
-  {
-    tag: "USAHA SAMPINGAN",
-    quote: "Satu aset digital hari ini bisa terus bekerja di masa depan.",
-    sub: "Bangun portofolio perlahan tapi pasti.",
-    caption:
-      "Membangun aset microstock itu seperti menanam benih. Mulai dari satu karya sederhana hari ini, unggah secara rutin, dan biarkan portofoliomu bertumbuh.",
-  },
-  {
-    tag: "INSPIRASI MALAM",
-    quote: "Sketsa sederhana di kertas bisa jadi peluang besar.",
-    sub: "Jangan remehkan coretan pertamamu.",
-    caption:
-      "Banyak ilustrasi keren dimulai dari coretan sederhana di buku catatan. Selama mau dirapikan dan dikembangkan, ide kecil pun punya nilai jual.",
-  },
+const TOPICS = [
+  "kehidupan", "kerja keras", "belajar", "keluarga", "persahabatan", "kesabaran",
+  "kegagalan", "keberanian", "rasa syukur", "waktu", "disiplin", "harapan", "rezeki",
+  "kesehatan", "menghargai diri", "memaafkan", "mimpi", "kreativitas",
+  "kesederhanaan", "kejujuran", "perubahan", "istirahat", "menabung", "orang tua",
 ];
+
+// Cadangan bila AI gagal: 13 x 12 = 156 kombinasi
+const OPEN = [
+  "Saat langkah terasa berat,", "Ketika hasil belum terlihat,", "Di hari yang melelahkan,",
+  "Saat orang lain meragukanmu,", "Ketika rencana berantakan,", "Di tengah rasa takut,",
+  "Saat semua terasa lambat,", "Ketika kamu ingin menyerah,", "Di awal yang sederhana,",
+  "Saat jalanmu terasa sepi,", "Ketika gagal datang lagi,", "Di masa menunggu,",
+  "Saat hati mulai ragu,",
+];
+const CLOSE = [
+  "ingat mengapa kamu memulai.", "satu langkah kecil tetap berarti.",
+  "beri dirimu jeda, lalu lanjutkan.", "biarkan usahamu yang berbicara.",
+  "perbaiki arah, jangan buang mimpi.", "keberanian tumbuh saat kamu mencoba.",
+  "akar yang kuat tumbuh perlahan.", "syukuri sejauh apa kamu berjalan.",
+  "kerjakan yang bisa kamu kerjakan.", "percayalah, belajar tidak sia-sia.",
+  "jangan bandingkan waktumu.", "mintalah bantuan, itu juga kekuatan.",
+];
+
+const words = (t) => new Set(String(t).toLowerCase().replace(/[^a-z0-9\s]/g, "").split(/\s+/).filter(Boolean));
+
+// Dianggap sama jika kata-katanya tumpang tindih 70% atau lebih
+function isRepeat(quote, history) {
+  const a = words(quote);
+  return history.some((old) => {
+    const b = words(old);
+    const common = [...a].filter((w) => b.has(w)).length;
+    return common / (a.size + b.size - common) >= 0.7;
+  });
+}
+
+function buildPrompt(topic, history) {
+  return [
+    `Buat 1 kalimat motivasi asli berbahasa Indonesia tentang ${topic}, untuk siapa saja.`,
+    'Balas HANYA JSON valid: {"quote":"..."}',
+    "Panjang 8 sampai 18 kata, hangat dan mudah dibaca.",
+    "Isi, awalan, dan susunan kalimat harus berbeda dari daftar ini:",
+    ...history.slice(-40).map((q) => `- ${q}`),
+  ].join("\n");
+}
+
+function fallbackQuote(history) {
+  // Dicocokkan persis, karena kalimat cadangan memang berbagi awalan/akhiran
+  const unused = OPEN.flatMap((a) => CLOSE.map((b) => `${a} ${b}`)).filter((q) => !history.includes(q));
+  if (!unused.length) throw new Error("Kalimat cadangan habis, periksa API key");
+  return unused[randomInt(unused.length)];
+}
 
 function wrapText(text, maxChars = 22) {
   const words = String(text).trim().split(/\s+/);
@@ -176,22 +195,11 @@ function escapeXml(str) {
     .replace(/"/g, "&quot;");
 }
 
-async function fetchQuoteFromGroq(apiKey) {
+async function fetchQuoteFromGroq(apiKey, prompt) {
   const candidates = process.env.GROQ_MODEL
     ? [process.env.GROQ_MODEL]
     : ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
   const url = "https://api.groq.com/openai/v1/chat/completions";
-  const prompt = [
-    "Buat 1 kutipan inspirasi pendek berbahasa Indonesia untuk desainer grafis atau pemula yang sedang membangun usaha sampingan microstock.",
-    "Aturan:",
-    "- Balas HANYA dalam format JSON valid tanpa markdown.",
-    '- Kunci JSON: {"tag":"...", "quote":"...", "sub":"...", "caption":"..."}',
-    "- tag: 2 kata huruf kapital (contoh: REFLEKSI KREATIF)",
-    "- quote: maksimal 11 kata, hangat, realistis, mudah dibaca",
-    "- sub: maksimal 8 kata sebagai penguat singkat",
-    "- caption: 2 kalimat santai untuk Facebook",
-  ].join("\n");
-
   let lastErr;
   for (const model of candidates) {
     const res = await fetch(url, {
@@ -226,30 +234,14 @@ async function fetchQuoteFromGroq(apiKey) {
       lastErr = new Error(`Format JSON kutipan Groq (${model}) tidak valid`);
       continue;
     }
-    return {
-      tag: String(parsed.tag || "REFLEKSI MALAM").toUpperCase(),
-      quote: String(parsed.quote).trim(),
-      sub: String(parsed.sub || "Tetap semangat berkarya").trim(),
-      caption: String(parsed.caption || parsed.quote).trim(),
-    };
+    return String(parsed.quote).trim();
   }
   throw lastErr || new Error("Groq API gagal");
 }
 
-async function fetchQuoteFromGemini(apiKey) {
+async function fetchQuoteFromGemini(apiKey, prompt) {
   const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-  const prompt = [
-    "Buat 1 kutipan inspirasi pendek berbahasa Indonesia untuk desainer grafis atau pemula yang sedang membangun usaha sampingan microstock.",
-    "Aturan:",
-    "- Balas HANYA dalam format JSON valid tanpa markdown.",
-    '- Kunci JSON: {"tag":"...", "quote":"...", "sub":"...", "caption":"..."}',
-    "- tag: 2 kata huruf kapital (contoh: REFLEKSI KREATIF)",
-    "- quote: maksimal 11 kata, hangat, realistis, mudah dibaca",
-    "- sub: maksimal 8 kata sebagai penguat singkat",
-    "- caption: 2 kalimat santai untuk Facebook",
-  ].join("\n");
-
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -269,12 +261,7 @@ async function fetchQuoteFromGemini(apiKey) {
   const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
   const parsed = JSON.parse(raw);
   if (!parsed.quote) throw new Error("Format JSON kutipan tidak valid");
-  return {
-    tag: String(parsed.tag || "REFLEKSI MALAM").toUpperCase(),
-    quote: String(parsed.quote).trim(),
-    sub: String(parsed.sub || "Tetap semangat berkarya").trim(),
-    caption: String(parsed.caption || parsed.quote).trim(),
-  };
+  return String(parsed.quote).trim();
 }
 
 function createPaperBackgroundSvg(palette, seed) {
@@ -352,7 +339,7 @@ function createPaperBackgroundSvg(palette, seed) {
       wave.strokeWidth = i === 0 ? 2 : 1.2;
       wave.opacity = 0.08 + i * 0.025;
 
-      const baseY = 930 + i * 38;
+      const baseY = 1480 + i * 38;
       const amp = 48 + rand() * 44;
       wave.add(new paper.Point(-40, baseY + (rand() - 0.5) * amp));
       wave.add(new paper.Point(W * 0.28, baseY - amp * 0.6));
@@ -378,7 +365,7 @@ function createPaperBackgroundSvg(palette, seed) {
     }
   } else {
     // Pola titik
-    for (let y = 920; y <= 1260; y += 48) {
+    for (let y = 1450; y <= 1800; y += 48) {
       for (let x = 90; x <= W - 90; x += 48) {
         const dot = new paper.Path.Circle(new paper.Point(x, y), 2 + rand() * 4);
         dot.fillColor = rand() < 0.8 ? palette.line : palette.accent;
@@ -429,61 +416,28 @@ function buildFinalSvg(paperSvg, palette, content) {
     .replace(/^<svg[^>]*>/i, "")
     .replace(/<\/svg>\s*$/i, "");
 
-  const lines = wrapText(content.quote, 23);
-  const fontSize = lines.length >= 4 ? 56 : 64;
-  const lineHeight = Math.round(fontSize * 1.28);
-  const blockH = lines.length * lineHeight;
-  const startY = Math.round(645 - blockH / 2 + fontSize * 0.35);
-
-  const quoteTspans = lines
-    .map(
-      (ln, idx) =>
-        `<tspan x="${W / 2}" dy="${idx === 0 ? 0 : lineHeight}">${escapeXml(ln)}</tspan>`
-    )
+  const lines = wrapText(content.quote, 21);
+  const fontSize = lines.length >= 6 ? 58 : 70;
+  const lineHeight = Math.round(fontSize * 1.35);
+  const startY = Math.round(960 - ((lines.length - 1) * lineHeight) / 2);
+  const tspans = lines
+    .map((ln, i) => `<tspan x="${W / 2}" dy="${i ? lineHeight : 0}">${escapeXml(ln)}</tspan>`)
     .join("");
-
-  const quoteMarkY = startY - 74;
-  const tagY = Math.min(320, quoteMarkY - 115);
-  const dividerY = startY + (lines.length - 1) * lineHeight + 68;
-  const subY = dividerY + 52;
+  const endY = startY + (lines.length - 1) * lineHeight;
+  const serif = "Liberation Serif, DejaVu Serif, Georgia, serif";
+  const sans = "Liberation Sans, DejaVu Sans, Arial, sans-serif";
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
   ${inner}
-  <!-- Eyebrow tag -->
-  <text x="${W / 2}" y="${tagY}" text-anchor="middle"
-        font-family="Liberation Sans, DejaVu Sans, Arial, sans-serif"
-        font-size="22" font-weight="700" letter-spacing="5"
-        fill="${palette.accent}" opacity="0.92">${escapeXml(content.tag)}</text>
-
-  <!-- Opening decorative quote mark -->
-  <text x="${W / 2}" y="${quoteMarkY}" text-anchor="middle"
-        font-family="Liberation Serif, DejaVu Serif, Georgia, serif"
-        font-size="112" font-weight="700"
-        fill="${palette.accent}" opacity="0.45">&#8220;</text>
-
-  <!-- Main quote typography -->
-  <text x="${W / 2}" y="${startY}" text-anchor="middle"
-        font-family="Liberation Serif, DejaVu Serif, Georgia, serif"
-        font-size="${fontSize}" font-weight="700"
-        fill="${palette.text}">${quoteTspans}</text>
-
-  <!-- Thin accent divider -->
-  <line x1="${W / 2 - 44}" y1="${dividerY}" x2="${W / 2 + 44}" y2="${dividerY}"
-        stroke="${palette.accent}" stroke-width="3" stroke-linecap="round" opacity="0.85"/>
-
-  <!-- Supporting subtitle -->
-  <text x="${W / 2}" y="${subY}" text-anchor="middle"
-        font-family="Liberation Sans, DejaVu Sans, Arial, sans-serif"
-        font-size="26" font-weight="400"
-        fill="${palette.muted}">${escapeXml(content.sub)}</text>
-
-  <!-- Subtle brand pill watermark -->
-  <rect x="${W / 2 - 172}" y="1162" width="344" height="62" rx="31"
-        fill="#0B1220" fill-opacity="0.55"
-        stroke="${palette.line}" stroke-opacity="0.55" stroke-width="2"/>
-  <text x="${W / 2}" y="1202" text-anchor="middle"
-        font-family="Liberation Sans, DejaVu Sans, Arial, sans-serif"
-        font-size="24" font-weight="700" letter-spacing="1"
+  <text x="${W / 2}" y="${startY - 230}" text-anchor="middle" font-family="${sans}" font-size="34"
+        fill="${palette.accent}">${escapeXml(content.tag)}</text>
+  <text x="${W / 2}" y="${startY - 80}" text-anchor="middle" font-family="${serif}" font-size="140"
+        font-weight="700" fill="${palette.accent}" opacity="0.45">&#8220;</text>
+  <text x="${W / 2}" y="${startY}" text-anchor="middle" font-family="${serif}" font-size="${fontSize}"
+        font-weight="700" fill="${palette.text}">${tspans}</text>
+  <line x1="${W / 2 - 50}" y1="${endY + 90}" x2="${W / 2 + 50}" y2="${endY + 90}"
+        stroke="${palette.accent}" stroke-width="3" stroke-linecap="round"/>
+  <text x="${W / 2}" y="1600" text-anchor="middle" font-family="${sans}" font-size="30" font-weight="700"
         fill="${palette.text}">vector.isanggar.com</text>
 </svg>`;
 }
@@ -505,37 +459,40 @@ async function main() {
   const seed = randomInt(1, 2147483646);
   const palette = PALETTES[randomInt(PALETTES.length)];
 
-  let content;
-  let source = "fallback";
-  const groqKey = (process.env.GROQ_API_KEY || "").trim();
-  const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
+  const harianDir = path.resolve(__dirname, "..", "gambar", "harian");
+  fs.mkdirSync(harianDir, { recursive: true });
+  const historyPath = path.join(harianDir, "riwayat.json");
+  const history = fs.existsSync(historyPath) ? JSON.parse(fs.readFileSync(historyPath, "utf-8")) : [];
 
-  if (groqKey) {
-    try {
-      content = await fetchQuoteFromGroq(groqKey);
-      source = "groq-api";
-    } catch (err) {
-      console.warn(`[warn] Gagal ambil dari Groq API (${err.message}).`);
+  const topic = TOPICS[randomInt(TOPICS.length)];
+  const prompt = buildPrompt(topic, history);
+  const providers = [
+    ["groq-api", process.env.GROQ_API_KEY, fetchQuoteFromGroq],
+    ["gemini-api", process.env.GEMINI_API_KEY, fetchQuoteFromGemini],
+  ];
+  let quote;
+  let source = "fallback";
+  for (const [name, key, fetchQuote] of providers) {
+    for (let attempt = 0; attempt < 3 && !quote && (key || "").trim(); attempt++) {
+      try {
+        const candidate = await fetchQuote(key.trim(), prompt);
+        if (!isRepeat(candidate, history)) {
+          quote = candidate;
+          source = name;
+        }
+      } catch (err) {
+        console.warn(`[warn] ${name}: ${err.message}`);
+      }
     }
   }
-  if (!content && geminiKey) {
-    try {
-      content = await fetchQuoteFromGemini(geminiKey);
-      source = "gemini-api";
-    } catch (err) {
-      console.warn(`[warn] Gagal ambil dari Gemini API (${err.message}).`);
-    }
-  }
-  if (!content) {
-    content = FALLBACK_QUOTES[seed % FALLBACK_QUOTES.length];
-  }
+  if (!quote) quote = fallbackQuote(history);
+  const content = { tag: source === "fallback" ? "Motivasi" : topic.replace(/^./, (c) => c.toUpperCase()), quote };
 
   const paperSvg = createPaperBackgroundSvg(palette, seed);
   const fullSvg = buildFinalSvg(paperSvg, palette, content);
 
   const svgPath = path.join(outDir, "daily_post.svg");
   const jpgPath = path.join(outDir, "daily_post.jpg");
-  const capPath = path.join(outDir, "daily_caption.txt");
   const metaPath = path.join(outDir, "daily_meta.json");
 
   fs.writeFileSync(svgPath, fullSvg, "utf-8");
@@ -543,27 +500,13 @@ async function main() {
     .jpeg({ quality: 94, chromaSubsampling: "4:4:4" })
     .toFile(jpgPath);
 
-  const captionText = `${content.caption}\n\n#InspirasiHarian #DesainerGrafis #MicrostockIndonesia #UsahaSampingan #VectorEditable`;
-  fs.writeFileSync(capPath, captionText, "utf-8");
-
-  const meta = {
-    date: dateStr,
-    source,
-    palette: palette.name,
-    tag: content.tag,
-    quote: content.quote,
-    sub: content.sub,
-    caption: captionText,
-  };
+  const meta = { date: dateStr, source, palette: palette.name, tag: content.tag, quote };
   fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), "utf-8");
 
-  // Also mirror latest image + caption + date archive into repo gambar/harian/
-  const harianDir = path.resolve(__dirname, "..", "gambar", "harian");
-  fs.mkdirSync(harianDir, { recursive: true });
   fs.copyFileSync(jpgPath, path.join(harianDir, "daily_post.jpg"));
   fs.copyFileSync(jpgPath, path.join(harianDir, `${dateStr}_${timeStr}.jpg`));
-  fs.copyFileSync(capPath, path.join(harianDir, "daily_caption.txt"));
   fs.copyFileSync(metaPath, path.join(harianDir, "daily_meta.json"));
+  fs.writeFileSync(historyPath, JSON.stringify([...history, quote], null, 2), "utf-8");
 
   console.log(`[ok] Source: ${source} | Palette: ${palette.name}`);
   console.log(`[ok] Saved: ${jpgPath}`);
